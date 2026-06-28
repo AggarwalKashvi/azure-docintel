@@ -1,0 +1,70 @@
+trigger: none
+
+pool:
+  name: AdGo-SelfHosted
+
+variables:
+  - ${{ if eq(variables['Build.SourceBranchName'], 'dev') }}:
+    - group: adgo-docai-service-variable-group-dev
+  - ${{ if eq(variables['Build.SourceBranchName'], 'qc') }}:
+    - group: adgo-docai-service-variable-group-qc
+  - ${{ if eq(variables['Build.SourceBranchName'], 'uat') }}:
+    - group: adgo-docai-service-variable-group-uat
+  - ${{ if eq(variables['Build.SourceBranchName'], 'prd') }}:
+    - group: adgo-docai-service-variable-group-prod
+  - ${{ if eq(variables['Build.SourceBranchName'], 'release') }}:
+    - group: Sapiens_IT_UWR_Demo_TEST
+
+
+steps:
+- task: UsePythonVersion@0
+  inputs:
+    versionSpec: '3.14'
+    addToPath: true
+  displayName: 'Use Python 3.14'
+
+# Install dependencies into a target folder so they are explicitly included
+# in the zip — Flex Consumption does not do a remote build
+- task: PowerShell@2
+  displayName: 'Install Python Dependencies'
+  inputs:
+    targetType: 'inline'
+    script: |
+      python -m pip install --upgrade pip
+      pip install -r requirements.txt `
+        --target="$(System.DefaultWorkingDirectory)/.python_packages/lib/site-packages"
+
+# Zip everything including the pre-installed packages
+- task: ArchiveFiles@2
+  inputs:
+    rootFolderOrFile: '$(System.DefaultWorkingDirectory)'
+    includeRootFolder: false
+    archiveType: 'zip'
+    archiveFile: '$(Build.ArtifactStagingDirectory)/$(functionAppName_DocAI).zip'
+    replaceExistingArchive: true
+  displayName: 'Archive Function App'
+
+- task: PowerShell@2
+  displayName: 'Deploy Flex Consumption Function App via Managed Identity'
+  inputs:
+    targetType: 'inline'
+    script: |
+      az login --identity
+      az account set --subscription "$(azureSubscriptionId)"
+
+      Write-Host "Active subscription:"
+      az account show --query "{name:name, id:id}" -o table
+
+      Write-Host "Deploying $(functionAppName_DocAI) to $(resourceGroup)..."
+      az functionapp deployment source config-zip `
+        --name "$(functionAppName_DocAI)" `
+        --resource-group "$(resourceGroup)" `
+        --subscription "$(azureSubscriptionId)" `
+        --src "$(Build.ArtifactStagingDirectory)\$(functionAppName_DocAI).zip"
+
+      Write-Host "Deployment complete. Verifying state:"
+      az functionapp show `
+        --name "$(functionAppName_DocAI)" `
+        --resource-group "$(resourceGroup)" `
+        --query "{state:state, sku:sku, defaultHostName:defaultHostName}" `
+        -o table

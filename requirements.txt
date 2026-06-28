@@ -1,0 +1,14 @@
+# DO NOT include azure-functions-worker in this file
+# The Python Worker is managed by Azure Functions platform
+# Manually managing azure-functions-worker may cause unexpected issues
+
+azure-functions
+openai==1.54.4
+azure-core
+azure-ai-documentintelligence
+azure-ai-formrecognizer
+typing-extensions
+pydantic
+asyncio
+azure-cosmos
+httpx==0.27.2
